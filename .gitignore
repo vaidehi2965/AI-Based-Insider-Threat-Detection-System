@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+venv/
+env/
+.venv/
+.env/
+
+# Environment variables (keep .env private!)
+.env
+
+# Database (large file — optional to exclude)
+# threat_logs.db
+
+# Uploaded / processed files
+uploads/*.csv
+watch_folder/*.csv
+processed/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.suo
+*.user
+
+# Model binaries (if large)
+# models/*.pkl

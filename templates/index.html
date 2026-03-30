@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Insider Threat Intelligence Dashboard</title>
+    <meta name="description" content="AI-powered insider threat detection and monitoring dashboard for real-time cybersecurity analysis." />
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+    <link
+        rel="stylesheet"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+        crossorigin=""
+    />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script
+        src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+        crossorigin=""
+    ></script>
+</head>
+<body>
+    <!-- Toast notification -->
+    <div id="toast" class="toast" role="alert"></div>
+
+    <div class="shell">
+        <aside class="sidebar">
+            <div class="logo">S</div>
+            <nav class="nav-icons">
+                <button class="nav-btn active" title="Dashboard">⌘</button>
+                <button class="nav-btn" title="Logs">◫</button>
+                <button class="nav-btn" title="Alerts">◧</button>
+                <button class="nav-btn" title="Monitor">⌁</button>
+                <button class="nav-btn" title="Home">⌂</button>
+            </nav>
+            <div class="sidebar-bottom">
+                <button class="nav-btn small" title="Settings">⚙</button>
+                <button class="nav-btn small" title="Logout">↩</button>
+            </div>
+        </aside>
+
+        <main class="main">
+            <!-- Top Bar -->
+            <header class="topbar">
+                <div>
+                    <p class="label">Dashboard</p>
+                    <h1>
+                        {% if role == "admin" %}
+                            Hello, {{ admin_name }}
+                        {% else %}
+                            Hello, User
+                        {% endif %}
+                    </h1>
+                </div>
+
+                <div class="topbar-right">
+                    <div class="top-chip" id="serverStatus">Connecting...</div>
+                    {% if role == "admin" %}
+                        <button class="alert-btn" id="checkAlertsBtn">Check Alerts</button>
+                    {% endif %}
+                </div>
+            </header>
+
+            <!-- Stat Cards Row -->
+            <section class="top-stats">
+                <div class="stat-card lime">
+                    <span>Total Alerts</span>
+                    <h2 id="total_events">0</h2>
+                    <small>Live events</small>
+                </div>
+                <div class="stat-card lime">
+                    <span>Critical Incidents</span>
+                    <h2 id="critical_incidents">0</h2>
+                    <small>Risk score 70+</small>
+                </div>
+                <div class="stat-card lime">
+                    <span>Analysts Online</span>
+                    <h2 id="analysts_online">0</h2>
+                    <small>Active monitoring</small>
+                </div>
+            </section>
+
+            <!-- Upload + Inject Controls -->
+            <section class="control-bar">
+                <form id="uploadForm" class="control-form">
+                    <label class="file-label" for="fileInput">
+                        <span id="fileNameDisplay">Choose CSV file…</span>
+                        <input type="file" id="fileInput" name="file" accept=".csv" required />
+                    </label>
+                    <button type="submit" id="uploadBtn" class="pill-btn">
+                        <span id="uploadBtnText">⬆ Upload CSV</span>
+                        <span id="uploadSpinner" class="spinner hidden"></span>
+                    </button>
+                </form>
+                <button id="injectTestBtn" class="pill-btn accent">⚡ Inject Test Event</button>
+            </section>
+
+            <!-- Top Alerts (hidden by default) -->
+            <section class="panel hidden-panel" id="topAlertsPanel">
+                <div class="panel-head">
+                    <h3>Top Alerts</h3>
+                    <button class="close-btn" id="closeAlertsBtn">✕</button>
+                </div>
+                <div id="topAlertsList" class="top-alerts-list"></div>
+            </section>
+
+            <!-- Charts Row -->
+            <section class="grid-three">
+                <div class="panel">
+                    <div class="panel-head">
+                        <h3>Risk Distribution</h3>
+                    </div>
+                    <div class="chart-box">
+                        <canvas id="firewallChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-head">
+                        <h3>Alert Volume</h3>
+                    </div>
+                    <div class="chart-box">
+                        <canvas id="alertVolumeChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-head">
+                        <h3>Timeline Breakdown</h3>
+                    </div>
+                    <div class="chart-box">
+                        <canvas id="breakdownChart"></canvas>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Alert Queue + Scatter -->
+            <section class="grid-two lower">
+                <div class="panel">
+                    <div class="panel-head">
+                        <h3>Alert Queue</h3>
+                    </div>
+                    <div class="queue-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Time</th>
+                                    <th>Employee</th>
+                                    <th>Severity</th>
+                                    <th>Status</th>
+                                    <th>Source</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="alertQueueBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-head">
+                        <h3>Threat Scatter Plot</h3>
+                        <small class="muted-label">Login Hour vs Download MB</small>
+                    </div>
+                    <div class="chart-box">
+                        <canvas id="scatterChart"></canvas>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Map + Suspicious Employees -->
+            <section class="grid-two lower">
+                <div class="panel">
+                    <div class="panel-head">
+                        <h3>Global Attack Map</h3>
+                    </div>
+                    <div id="attackMap" class="map-box"></div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-head">
+                        <h3>Top Suspicious Employees</h3>
+                    </div>
+                    <div class="queue-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Employee ID</th>
+                                    <th>Threat Level</th>
+                                    <th>Login Hour</th>
+                                    <th>Download MB</th>
+                                    <th>Risk Score</th>
+                                </tr>
+                            </thead>
+                            <tbody id="suspiciousEmployeesBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Action Center -->
+            <section class="panel action-panel">
+                <div class="panel-head">
+                    <h3>Action Center</h3>
+                    <span class="muted-label">Top 5 threats requiring action</span>
+                </div>
+                <div id="actionCenterList" class="action-center-list"></div>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        let firewallChart, alertVolumeChart, breakdownChart, scatterChart, attackMap;
+        let attackMarkers = [];
+
+        const isAdmin = "{{ role }}" === "admin";
+
+        // ─── Toast ──────────────────────────────────────────────────────────
+        function showToast(msg, type = "info") {
+            const t = document.getElementById("toast");
+            t.textContent = msg;
+            t.className = "toast show " + type;
+            setTimeout(() => { t.className = "toast"; }, 4000);
+        }
+
+        // ─── Chart helpers ───────────────────────────────────────────────────
+        function destroyIfExists(chartRef) {
+            if (chartRef) chartRef.destroy();
+        }
+
+        function baseChartOptions(extraScales = {}) {
+            return {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: { duration: 500 },
+                plugins: {
+                    legend: { labels: { color: "#d5d7db", font: { size: 12 } } }
+                },
+                scales: {
+                    x: {
+                        ticks: { color: "#8f8f8f", maxTicksLimit: 6 },
+                        grid: { color: "rgba(255,255,255,0.05)" },
+                        ...extraScales.x
+                    },
+                    y: {
+                        ticks: { color: "#8f8f8f" },
+                        grid: { color: "rgba(255,255,255,0.05)" },
+                        ...extraScales.y
+                    }
+                }
+            };
+        }
+
+        // ─── Severity badge ──────────────────────────────────────────────────
+        function severityBadge(level) {
+            const v = String(level || "").toLowerCase();
+            if (v === "critical") return '<span class="status red">Critical</span>';
+            if (v === "warning")  return '<span class="status yellow">Warning</span>';
+            return '<span class="status green">Normal</span>';
+        }
+
+        // ─── Server status ───────────────────────────────────────────────────
+        async function loadStatus() {
+            try {
+                const res  = await fetch("/api/status");
+                const data = await res.json();
+                document.getElementById("serverStatus").textContent = `🟢 Live • ${data.server_time}`;
+                document.getElementById("serverStatus").classList.add("online");
+            } catch {
+                document.getElementById("serverStatus").textContent = "🔴 Offline";
+                document.getElementById("serverStatus").classList.remove("online");
+            }
+        }
+
+        // ─── Top alerts ──────────────────────────────────────────────────────
+        function renderTopAlerts(alerts) {
+            const box = document.getElementById("topAlertsList");
+            if (!box) return;
+            if (!alerts || !alerts.length) {
+                box.innerHTML = '<div class="empty-row">No top alerts right now.</div>';
+                return;
+            }
+            box.innerHTML = alerts.map(a => `
+                <div class="top-alert-card ${String(a.risk_level||'').toLowerCase()}">
+                    <div class="top-alert-head">
+                        <strong>${a.employeeid}</strong>
+                        ${severityBadge(a.risk_level)}
+                    </div>
+                    <p class="alert-explanation">${a.explanation || "No explanation available"}</p>
+                    <small class="muted-label">Login: ${a.login_hour}h &nbsp;•&nbsp; Download: ${a.download_mb} MB &nbsp;•&nbsp; Source: ${a.source || "-"}</small>
+                </div>
+            `).join("");
+        }
+
+        // ─── Alert queue ─────────────────────────────────────────────────────
+        function renderAlertQueue(records) {
+            const body = document.getElementById("alertQueueBody");
+            if (!records || !records.length) {
+                body.innerHTML = `<tr><td colspan="6" class="empty-row">No alert queue data.</td></tr>`;
+                return;
+            }
+            body.innerHTML = records.map(r => `
+                <tr>
+                    <td>${r.event_time || ""}</td>
+                    <td><strong>${r.employeeid || ""}</strong></td>
+                    <td>${severityBadge(r.risk_level)}</td>
+                    <td><span class="status-pill">${r.status || "Open"}</span></td>
+                    <td>${r.source || "-"}</td>
+                    <td><button class="view-btn" onclick="viewRecord(${r.id})">View</button></td>
+                </tr>
+            `).join("");
+        }
+
+        function viewRecord(id) {
+            showToast(`Viewing record #${id}`, "info");
+        }
+
+        // ─── Suspicious employees ────────────────────────────────────────────
+        function renderSuspiciousEmployees(records) {
+            const body = document.getElementById("suspiciousEmployeesBody");
+            if (!records || !records.length) {
+                body.innerHTML = `<tr><td colspan="5" class="empty-row">No suspicious employees found.</td></tr>`;
+                return;
+            }
+            body.innerHTML = records.map(r => `
+                <tr>
+                    <td><strong>${r.employeeid || ""}</strong></td>
+                    <td>${severityBadge(r.risk_level)}</td>
+                    <td>${r.login_hour ?? "-"}</td>
+                    <td>${(r.download_mb ?? 0).toFixed ? Number(r.download_mb).toFixed(1) : r.download_mb} MB</td>
+                    <td><strong>${r.risk_score ?? 0}</strong></td>
+                </tr>
+            `).join("");
+        }
+
+        // ─── Action center ───────────────────────────────────────────────────
+        async function triggerAction(id, action) {
+            try {
+                const res  = await fetch("/api/action", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ id, action })
+                });
+                const data = await res.json();
+                showToast(data.message || "Action applied", data.success ? "success" : "error");
+                loadDashboard();
+            } catch {
+                showToast("Action request failed", "error");
+            }
+        }
+
+        function renderActionCenter(records) {
+            const box = document.getElementById("actionCenterList");
+            if (!records || !records.length) {
+                box.innerHTML = `<div class="empty-row">No threats in action center.</div>`;
+                return;
+            }
+            box.innerHTML = records.slice(0, 5).map(r => `
+                <div class="action-card">
+                    <div class="action-grid">
+                        <div><span class="action-label">Employee</span><strong>${r.employeeid}</strong></div>
+                        <div><span class="action-label">Threat Level</span>${severityBadge(r.risk_level)}</div>
+                        <div><span class="action-label">Login Hour</span><strong>${r.login_hour}:00</strong></div>
+                        <div><span class="action-label">Downloaded</span><strong>${Number(r.download_mb).toFixed(1)} MB</strong></div>
+                        <div class="explanation-col"><span class="action-label">Reason</span><span class="reason-text">${r.explanation || "-"}</span></div>
+                    </div>
+                    <div class="action-buttons">
+                        <button class="action-btn notify" onclick="triggerAction(${r.id}, 'notify')">📨 Notify</button>
+                        <button class="action-btn warn"   onclick="triggerAction(${r.id}, 'warn')">⚠ Warn</button>
+                        <button class="action-btn block"  onclick="triggerAction(${r.id}, 'block')">🚫 Block</button>
+                        <button class="action-btn ticket" onclick="triggerAction(${r.id}, 'ticket')">🎫 Ticket</button>
+                    </div>
+                </div>
+            `).join("");
+        }
+
+        // ─── Charts ──────────────────────────────────────────────────────────
+        function renderCharts(data) {
+            destroyIfExists(firewallChart);
+            destroyIfExists(alertVolumeChart);
+            destroyIfExists(breakdownChart);
+            destroyIfExists(scatterChart);
+
+            // Doughnut – risk distribution
+            firewallChart = new Chart(document.getElementById("firewallChart"), {
+                type: "doughnut",
+                data: {
+                    labels: ["Critical", "Warning", "Normal"],
+                    datasets: [{
+                        data: data.risk && data.risk.some(v => v > 0) ? data.risk : [1, 1, 1],
+                        backgroundColor: ["#ff4d4d", "#ffd84d", "#38d96b"],
+                        borderWidth: 0,
+                        hoverOffset: 8
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: "62%",
+                    plugins: {
+                        legend: { position: "bottom", labels: { color: "#d5d7db", padding: 14, font: { size: 12 } } }
+                    }
+                }
+            });
+
+            // Bar – alert volume timeline
+            const tlLabels = data.timeline?.labels || [];
+            const tlValues = data.timeline?.values || [];
+            alertVolumeChart = new Chart(document.getElementById("alertVolumeChart"), {
+                type: "bar",
+                data: {
+                    labels: tlLabels.length ? tlLabels : ["No data"],
+                    datasets: [{
+                        label: "Events",
+                        data: tlValues.length ? tlValues : [0],
+                        backgroundColor: "rgba(215,255,99,0.85)",
+                        borderRadius: 8,
+                        borderSkipped: false
+                    }]
+                },
+                options: baseChartOptions()
+            });
+
+            // Line – breakdown
+            breakdownChart = new Chart(document.getElementById("breakdownChart"), {
+                type: "line",
+                data: {
+                    labels: tlLabels.length ? tlLabels : ["No data"],
+                    datasets: [{
+                        label: "Event Trend",
+                        data: tlValues.length ? tlValues : [0],
+                        borderColor: "#d7ff63",
+                        backgroundColor: "rgba(215,255,99,0.08)",
+                        fill: true,
+                        tension: 0.45,
+                        pointRadius: 4,
+                        pointBackgroundColor: "#d7ff63"
+                    }]
+                },
+                options: baseChartOptions()
+            });
+
+            // Scatter – threat points
+            const pts = data.scatter_points || [];
+            const colourMap = { critical: "#ff4d4d", warning: "#ffd84d", normal: "#38d96b" };
+            const grouped = {};
+            pts.forEach(p => {
+                const key = String(p.risk_level || "normal").toLowerCase();
+                if (!grouped[key]) grouped[key] = [];
+                grouped[key].push({ x: p.x, y: p.y });
+            });
+            scatterChart = new Chart(document.getElementById("scatterChart"), {
+                type: "scatter",
+                data: {
+                    datasets: Object.entries(grouped).map(([level, points]) => ({
+                        label: level.charAt(0).toUpperCase() + level.slice(1),
+                        data: points,
+                        backgroundColor: colourMap[level] || "#d7ff63",
+                        pointRadius: 6,
+                        pointHoverRadius: 9
+                    }))
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: { duration: 500 },
+                    plugins: {
+                        legend: { labels: { color: "#d5d7db" } }
+                    },
+                    scales: {
+                        x: {
+                            title: { display: true, text: "Login Hour", color: "#8f8f8f" },
+                            ticks: { color: "#8f8f8f", stepSize: 2 },
+                            grid: { color: "rgba(255,255,255,0.05)" },
+                            min: 0, max: 23
+                        },
+                        y: {
+                            title: { display: true, text: "Download (MB)", color: "#8f8f8f" },
+                            ticks: { color: "#8f8f8f" },
+                            grid: { color: "rgba(255,255,255,0.05)" }
+                        }
+                    }
+                }
+            });
+        }
+
+        // ─── Map ─────────────────────────────────────────────────────────────
+        function initMap() {
+            if (attackMap) return;
+            attackMap = L.map("attackMap", { zoomControl: true, attributionControl: false }).setView([20, 0], 2);
+            L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18 }).addTo(attackMap);
+        }
+
+        function renderMap(points) {
+            initMap();
+            attackMarkers.forEach(m => attackMap.removeLayer(m));
+            attackMarkers = [];
+            (points || []).forEach(p => {
+                const intensity = p.intensity || 50;
+                const marker = L.circleMarker([p.lat, p.lng], {
+                    radius: Math.max(6, Math.round(intensity / 12)),
+                    color: intensity > 70 ? "#ff4d4d" : intensity > 45 ? "#ffd84d" : "#38d96b",
+                    fillColor: intensity > 70 ? "#ff4d4d" : intensity > 45 ? "#ffd84d" : "#38d96b",
+                    fillOpacity: 0.7,
+                    weight: 1.5
+                }).addTo(attackMap);
+                marker.bindPopup(`<strong>${p.city}</strong><br>Intensity: ${intensity}`);
+                attackMarkers.push(marker);
+            });
+        }
+
+        // ─── Main dashboard loader ────────────────────────────────────────────
+        async function loadDashboard() {
+            try {
+                const res  = await fetch("/api/dashboard");
+                const data = await res.json();
+
+                document.getElementById("total_events").textContent      = data.summary?.total_events || 0;
+                document.getElementById("critical_incidents").textContent = data.summary?.critical_incidents || 0;
+                document.getElementById("analysts_online").textContent    = data.summary?.analysts_online || 0;
+
+                renderTopAlerts(data.top_alerts || []);
+                renderAlertQueue(data.alert_queue || []);
+                renderSuspiciousEmployees(data.top_suspicious_employees || []);
+                renderActionCenter(data.action_center || []);
+                renderCharts(data);
+                renderMap(data.attack_map_points || []);
+            } catch (err) {
+                console.error("Dashboard load error:", err);
+            }
+        }
+
+        // ─── Check Alerts toggle ─────────────────────────────────────────────
+        const alertsBtn = document.getElementById("checkAlertsBtn");
+        if (alertsBtn) {
+            alertsBtn.addEventListener("click", () => {
+                document.getElementById("topAlertsPanel").classList.toggle("hidden-panel");
+            });
+        }
+        const closeAlertsBtn = document.getElementById("closeAlertsBtn");
+        if (closeAlertsBtn) {
+            closeAlertsBtn.addEventListener("click", () => {
+                document.getElementById("topAlertsPanel").classList.add("hidden-panel");
+            });
+        }
+
+        // ─── CSV Upload ──────────────────────────────────────────────────────
+        const fileInput  = document.getElementById("fileInput");
+        const uploadBtn  = document.getElementById("uploadBtn");
+        const uploadText = document.getElementById("uploadBtnText");
+        const uploadSpin = document.getElementById("uploadSpinner");
+        const fileNameEl = document.getElementById("fileNameDisplay");
+
+        fileInput.addEventListener("change", () => {
+            fileNameEl.textContent = fileInput.files[0]?.name || "Choose CSV file…";
+        });
+
+        document.getElementById("uploadForm").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            if (!fileInput.files.length) {
+                showToast("Please select a CSV file first.", "error");
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append("file", fileInput.files[0]);
+
+            uploadBtn.disabled  = true;
+            uploadText.classList.add("hidden");
+            uploadSpin.classList.remove("hidden");
+
+            try {
+                const res  = await fetch("/api/upload", { method: "POST", body: formData });
+                const data = await res.json();
+                if (data.success) {
+                    showToast(`✅ ${data.message}`, "success");
+                    fileInput.value = "";
+                    fileNameEl.textContent = "Choose CSV file…";
+                    loadDashboard();
+                } else {
+                    showToast(`❌ ${data.message || "Upload failed"}`, "error");
+                }
+            } catch (err) {
+                console.error(err);
+                showToast("❌ Network error during upload.", "error");
+            } finally {
+                uploadBtn.disabled = false;
+                uploadText.classList.remove("hidden");
+                uploadSpin.classList.add("hidden");
+            }
+        });
+
+        // ─── Inject Test Event ───────────────────────────────────────────────
+        document.getElementById("injectTestBtn").addEventListener("click", async () => {
+            const btn = document.getElementById("injectTestBtn");
+            btn.disabled = true;
+            btn.textContent = "Injecting…";
+
+            try {
+                const res  = await fetch("/api/test-event", { method: "POST" });
+                const data = await res.json();
+                if (data.success) {
+                    const s = data.sample;
+                    showToast(`✅ Test event injected — ${s.employeeid} (Risk: auto-scored)`, "success");
+                    loadDashboard();
+                } else {
+                    showToast(`❌ ${data.message || "Test event failed"}`, "error");
+                }
+            } catch {
+                showToast("❌ Could not reach server.", "error");
+            } finally {
+                btn.disabled = false;
+                btn.textContent = "⚡ Inject Test Event";
+            }
+        });
+
+        // ─── Boot ────────────────────────────────────────────────────────────
+        loadStatus();
+        loadDashboard();
+        setInterval(loadStatus, 5000);
+        setInterval(loadDashboard, 10000);
+    </script>
+</body>
+</html>
